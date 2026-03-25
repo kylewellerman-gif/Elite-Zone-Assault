@@ -1,0 +1,422 @@
+// CANVAS + CONTEXT
+const c = document.getElementById("game");
+const x = c.getContext("2d");
+
+// PLAYER
+let p = { x: 300, y: 200, s: 20, v: 4 };
+let playerHP = 100, maxHP = 100;
+
+// GAME STATE
+let S = 0; // score
+let wave = 1;
+let totalWaves = 45;
+let waveEnemies = 7;
+let store = false;
+
+// INPUT
+let keys = {};
+document.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+
+    if (e.key === "e") {
+        store = !store;
+        st.style.display = store ? "block" : "none";
+        if (store) loadStore();
+    }
+});
+document.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+// AMMO + GUNS
+let ammo = { normal: 200, fire: 50, ice: 40, explosive: 20 };
+let curAmmo = "normal";
+let curGun = "pistol";
+
+document.addEventListener("keydown", e => {
+    if (e.key === "1") curAmmo = "normal";
+    if (e.key === "2") curAmmo = "fire";
+    if (e.key === "3") curAmmo = "ice";
+    if (e.key === "4") curAmmo = "explosive";
+});
+
+// GUN DEFINITIONS
+const guns = [
+    { id:"pistol",d:1,bul:1,sp:0,r:600,p:0,fr:400,s:7 },
+    { id:"advPistol",d:2,bul:1,sp:0,r:600,p:0,fr:350,s:8 },
+    { id:"shotgun",d:1,bul:4,sp:.3,r:150,p:0,fr:500,s:6 },
+    { id:"advShotgun",d:1,bul:7,sp:.4,r:150,p:0,fr:550,s:6 },
+    { id:"smg",d:1,bul:3,sp:.15,r:400,p:0,fr:200,s:9 },
+    { id:"advSmg",d:1,bul:3,sp:.15,r:400,p:0,fr:120,s:10 },
+    { id:"rifle",d:4,bul:1,sp:0,r:800,p:0,fr:350,s:10 },
+    { id:"advRifle",d:5,bul:1,sp:0,r:900,p:1,fr:300,s:11 }
+];
+
+// AUTO GUN UPGRADES
+function autoGunUpgrade(){
+    if(S>=2000)curGun="advRifle";
+    else if(S>=1500)curGun="rifle";
+    else if(S>=1000)curGun="advSmg";
+    else if(S>=800)curGun="smg";
+    else if(S>=600)curGun="advShotgun";
+    else if(S>=400)curGun="shotgun";
+    else if(S>=200)curGun="advPistol";
+    else curGun="pistol";
+}
+
+// WALLS
+let w = [];
+for(let i=0;i<8;i++){
+    w.push({
+        x: Math.random()*550,
+        y: Math.random()*350,
+        w: 40,
+        h: 40
+    });
+}
+
+// BULLETS
+let b = [];
+let last = 0;
+
+// SHOOTING
+c.addEventListener("click", ev => {
+    if (store) return;
+    if (ammo[curAmmo] <= 0) return;
+
+    let g = guns.find(z => z.id === curGun);
+    let now = Date.now();
+    if (now - last < g.fr) return;
+    last = now;
+
+    ammo[curAmmo]--;
+
+    let r = c.getBoundingClientRect();
+    let mx = ev.clientX - r.left;
+    let my = ev.clientY - r.top;
+    let a = Math.atan2(my - p.y, mx - p.x);
+
+    for (let i = 0; i < g.bul; i++) {
+        let ang = a + (Math.random() - 0.5) * g.sp;
+        b.push({
+            x: p.x,
+            y: p.y,
+            dx: Math.cos(ang) * g.s,
+            dy: Math.sin(ang) * g.s,
+            d: g.d,
+            t: curAmmo,
+            r: g.r,
+            tr: 0,
+            p: g.p
+        });
+    }
+});
+
+// ENEMY TIERS
+const enemyTiers = [
+    { name:"grunt",  hp:3,  speed:1.2, dmg:.2, start:1 },
+    { name:"runner", hp:5,  speed:2.0, dmg:.3, start:4 },
+    { name:"tank",   hp:12, speed:.8, dmg:.5, start:12 },
+    { name:"elite",  hp:20, speed:1.5, dmg:.8, start:18 }
+];
+
+function pickTier(){
+    let available = enemyTiers.filter(t => wave >= t.start);
+    return available[Math.floor(Math.random() * available.length)];
+}
+
+// ENEMY LIST
+let e = [];
+
+// SPAWN ENEMIES FOR A WAVE
+function spawnWaveEnemies(){
+    for(let i=0;i<waveEnemies;i++){
+        let t = pickTier();
+        let side = Math.floor(Math.random()*4);
+        let x,y;
+
+        if(side===0){x=0;y=Math.random()*400}
+        else if(side===1){x=600;y=Math.random()*400}
+        else if(side===2){x=Math.random()*600;y=0}
+        else{x=Math.random()*600;y=400}
+
+        e.push({
+            x,y,
+            s:20,
+            h:t.hp,
+            v:t.speed,
+            sl:0,
+            dmg:t.dmg,
+            tier:t.name
+        });
+    }
+}
+
+spawnWaveEnemies();
+
+// BOSSES
+let boss = null;
+let miniBossSpawned = false;
+let finalBossSpawned = false;
+
+// MINI BOSS
+function spawnMiniBoss(){
+    boss = { x:300,y:50,s:35,h:150,m:150,v:1,mini:true,bd:3,bs:2 };
+    miniBossSpawned = true;
+}
+
+// FINAL BOSS
+function spawnFinalBoss(){
+    boss = { x:300,y:50,s:50,h:1000,m:1000,v:1.4,mini:false,bd:6,bs:3.5 };
+    finalBossSpawned = true;
+}
+
+// MOVEMENT FIX
+function handleMovement(){
+    let oldX = p.x;
+    let oldY = p.y;
+
+    if(keys.w) p.y -= p.v;
+    if(keys.s) p.y += p.v;
+    if(keys.a) p.x -= p.v;
+    if(keys.d) p.x += p.v;
+
+    p.x = Math.max(0, Math.min(580, p.x));
+    p.y = Math.max(0, Math.min(380, p.y));
+
+    for(let q of w){
+        if(
+            p.x < q.x + q.w &&
+            p.x + p.s > q.x &&
+            p.y < q.y + q.h &&
+            p.y + p.s > q.y
+        ){
+            p.x = oldX;
+            p.y = oldY;
+        }
+    }
+}
+// UPDATE LOOP
+function update(){
+    autoGunUpgrade();
+
+    // Movement
+    if(!store){
+        handleMovement();
+    }
+
+    // Mini-boss trigger
+    if(!miniBossSpawned && S >= 1000){
+        spawnMiniBoss();
+    }
+
+    // Final boss trigger
+    if(!finalBossSpawned && wave === totalWaves && e.length === 0){
+        spawnFinalBoss();
+    }
+
+    // Boss movement
+    if(boss){
+        let a = Math.atan2(p.y - boss.y, p.x - boss.x);
+        boss.x += Math.cos(a) * boss.v;
+        boss.y += Math.sin(a) * boss.v;
+    }
+
+    // Boss bullets
+    bs.forEach(z=>{
+        z.x += z.dx;
+        z.y += z.dy;
+
+        if(Math.hypot(z.x - p.x, z.y - p.y) < 20){
+            playerHP -= z.d;
+            z.dead = true;
+        }
+    });
+    bs = bs.filter(z => !z.dead && z.x>0 && z.x<600 && z.y>0 && z.y<400);
+
+    // Player bullets
+    b.forEach(z=>{
+        z.x += z.dx;
+        z.y += z.dy;
+        z.tr += Math.hypot(z.dx, z.dy);
+        if(z.tr > z.r) z.dead = true;
+    });
+    b = b.filter(z => !z.dead);
+
+    // Enemy movement
+    e.forEach(z=>{
+        let a = Math.atan2(p.y - z.y, p.x - z.x);
+        let f = z.sl > 0 ? 0.5 : 1;
+        z.x += Math.cos(a) * z.v * f;
+        z.y += Math.sin(a) * z.v * f;
+
+        if(z.sl > 0) z.sl--;
+
+        if(Math.hypot(z.x - p.x, z.y - p.y) < 20){
+            playerHP -= z.dmg;
+        }
+    });
+
+    // Bullet collisions
+    b.forEach((z, bi)=>{
+        // Walls
+        w.forEach(q=>{
+            if(z.x>q.x && z.x<q.x+q.w && z.y>q.y && z.y<q.y+q.h){
+                if(z.p>0) z.p--;
+                else z.dead = true;
+            }
+        });
+
+        // Enemies
+        e.forEach((q, qi)=>{
+            if(Math.hypot(z.x - q.x, z.y - q.y) < 20){
+                q.h -= z.d;
+
+                if(z.t === "fire") q.h -= 1;
+                if(z.t === "ice") q.sl = 60;
+
+                if(z.t === "explosive"){
+                    e.forEach(o=>{
+                        if(Math.hypot(z.x - o.x, z.y - o.y) < 40){
+                            o.h -= 2;
+                        }
+                    });
+                }
+
+                z.dead = true;
+
+                if(q.h <= 0){
+                    e.splice(qi, 1);
+                    S += 5;
+                }
+            }
+        });
+
+        // Boss
+        if(boss && Math.hypot(z.x - boss.x, z.y - boss.y) < 40){
+            boss.h -= z.d;
+            z.dead = true;
+
+            if(boss.h <= 0){
+                if(boss.mini){
+                    boss = null;
+                } else {
+                    alert("YOU WIN!");
+                    location.reload();
+                }
+            }
+        }
+    });
+    b = b.filter(z => !z.dead);
+
+    // Wave progression
+    if(e.length === 0 && !boss && wave < totalWaves){
+        wave++;
+        waveEnemies = Math.round(waveEnemies * 1.15);
+        spawnWaveEnemies();
+    }
+
+    // Player death
+    if(playerHP <= 0){
+        alert("You Died!");
+        location.reload();
+    }
+}
+
+// DRAW LOOP
+function draw(){
+    x.clearRect(0,0,600,400);
+
+    // Walls
+    x.fillStyle="#555";
+    w.forEach(q=>x.fillRect(q.x,q.y,q.w,q.h));
+
+    // Player
+    x.fillStyle="cyan";
+    x.fillRect(p.x,p.y,p.s,p.s);
+
+    // Bullets
+    x.fillStyle="yellow";
+    b.forEach(z=>x.fillRect(z.x-3,z.y-3,6,6));
+
+    // Enemies by tier color
+    e.forEach(z=>{
+        if(z.tier==="grunt") x.fillStyle="red";
+        else if(z.tier==="runner") x.fillStyle="yellow";
+        else if(z.tier==="tank") x.fillStyle="purple";
+        else if(z.tier==="elite") x.fillStyle="cyan";
+        x.fillRect(z.x-10,z.y-10,20,20);
+    });
+
+    // Boss
+    if(boss){
+        x.fillStyle=boss.mini?"purple":"orange";
+        x.fillRect(boss.x-boss.s/2,boss.y-boss.s/2,boss.s,boss.s);
+
+        // Boss HP bar
+        x.fillStyle="black";
+        x.fillRect(150,10,300,20);
+        x.fillStyle="red";
+        x.fillRect(150,10,(boss.h/boss.m)*300,20);
+        x.fillStyle="white";
+        x.fillText(boss.mini?"MINI BOSS":"FINAL BOSS",240,25);
+    }
+
+    // Boss bullets
+    x.fillStyle="orange";
+    bs.forEach(z=>x.fillRect(z.x-4,z.y-4,8,8));
+
+    // UI
+    x.fillStyle="white";
+    x.font="18px Arial";
+    x.fillText("Score: "+S,10,20);
+    x.fillText("Wave: "+wave+" / "+totalWaves,10,100);
+    x.fillText("Ammo: "+ammo[curAmmo],10,40);
+    x.fillText("Type: "+curAmmo.toUpperCase(),10,60);
+    x.fillText("Gun: "+curGun.toUpperCase(),10,80);
+
+    // HP bar
+    x.fillStyle="black";
+    x.fillRect(10,350,150,20);
+    x.fillStyle="lime";
+    x.fillRect(10,350,(playerHP/maxHP)*150,20);
+    x.fillStyle="white";
+    x.fillText("HP: "+Math.floor(playerHP),10,345);
+}
+
+// GAME LOOP
+function loop(){
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+loop();
+
+// STORE SYSTEM
+const st=document.getElementById("store");
+const it=document.getElementById("items");
+
+function loadStore(){
+    it.innerHTML="";
+    let h=document.createElement("div");
+    h.innerHTML=`<button id='ammoP'>Ammo</button>`;
+    it.appendChild(h);
+    document.getElementById("ammoP").onclick=loadAmmo;
+    loadAmmo();
+}
+
+function loadAmmo(){
+    it.innerHTML="";
+    [
+        {t:"normal",a:100,c:10},
+        {t:"fire",a:25,c:20},
+        {t:"ice",a:20,c:25},
+        {t:"explosive",a:100,c:30}
+    ].forEach(z=>{
+        let d=document.createElement("div");
+        d.className="item";
+        d.innerHTML=`<b>${z.t.toUpperCase()} Ammo</b><br>+${z.a} | Cost: ${z.c}`;
+        d.onclick=()=>{if(S>=z.c){S-=z.c;ammo[z.t]+=z.a}};
+        it.appendChild(d);
+    });
+}
